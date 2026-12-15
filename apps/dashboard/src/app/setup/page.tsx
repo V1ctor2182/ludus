@@ -1,75 +1,285 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Wand2, Link as LinkIcon, RefreshCw } from 'lucide-react';
+import {
+  Wand2,
+  Link as LinkIcon,
+  RefreshCw,
+  FolderOpen,
+  Check,
+  Copy,
+  ExternalLink,
+} from 'lucide-react';
 
-import { api, type InitProjectResult } from '@/lib/api';
+import { api, type InitProjectResult, type InitProjectRequest } from '@/lib/api';
 import { useProject } from '@/hooks/use-project';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  FolderPickerModal,
+  type PickerMode,
+} from '@/components/setup/folder-picker-modal';
+
+// ─── Engine templates ───────────────────────────────────────────────
+
+type EngineKey = 'Godot' | 'Rust' | 'Node' | 'Go' | 'Python' | 'Empty';
+
+interface EngineTemplate {
+  label: string;
+  engine: string;
+  language: string;
+  testRunner?: string;
+}
+
+const ENGINE_TEMPLATES: Record<EngineKey, EngineTemplate> = {
+  Godot: { label: 'Godot', engine: 'Godot', language: 'GDScript', testRunner: 'GUT' },
+  Rust: { label: 'Rust', engine: 'Rust', language: 'Rust', testRunner: 'cargo-test' },
+  Node: { label: 'Node / TypeScript', engine: 'Node', language: 'TypeScript', testRunner: 'vitest' },
+  Go: { label: 'Go', engine: 'Go', language: 'Go', testRunner: 'go-test' },
+  Python: { label: 'Python', engine: 'Python', language: 'Python', testRunner: 'pytest' },
+  Empty: { label: 'Empty / other', engine: 'Unknown', language: 'Unknown' },
+};
+
+interface NextStep {
+  text: string;
+  command?: string;
+}
+
+const NEXT_STEPS: Record<EngineKey, NextStep[]> = {
+  Godot: [
+    { text: 'Open Godot 4.x Project Manager' },
+    { text: 'Click + New (not Import — Import needs an existing project.godot)' },
+    { text: 'Set Project Path to this folder, then click Create & Edit' },
+    { text: 'Godot scaffolds project.godot, icon.svg, and .godot/ for you' },
+    { text: 'Come back here and click Reload' },
+  ],
+  Rust: [
+    { text: 'cd into the project folder', command: 'cd {PATH}' },
+    { text: 'Initialize a Cargo project', command: 'cargo init .' },
+    { text: 'Come back here and click Reload' },
+  ],
+  Node: [
+    { text: 'cd into the project folder', command: 'cd {PATH}' },
+    { text: 'Initialize a Node project', command: 'npm init -y' },
+    { text: 'Come back here and click Reload' },
+  ],
+  Go: [
+    { text: 'cd into the project folder', command: 'cd {PATH}' },
+    { text: 'Initialize a Go module (pick a module name)', command: 'go mod init example.com/my-project' },
+    { text: 'Come back here and click Reload' },
+  ],
+  Python: [
+    { text: 'cd into the project folder', command: 'cd {PATH}' },
+    { text: 'Create pyproject.toml (bare or via Poetry)', command: 'touch pyproject.toml' },
+    { text: 'Come back here and click Reload' },
+  ],
+  Empty: [
+    { text: 'Populate the folder with your project files — whatever stack you use' },
+    { text: 'Come back here and click Reload' },
+  ],
+};
+
+// ─── Page ───────────────────────────────────────────────────────────
 
 export default function SetupPage() {
   const router = useRouter();
   const { state: projectState, reload: reloadProject } = useProject();
 
-  const [path, setPath] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [conventions, setConventions] = useState('');
-  const [detecting, setDetecting] = useState(false);
-  const [result, setResult] = useState<InitProjectResult | null>(null);
+  // shared state
   const [error, setError] = useState<string | null>(null);
-  const [connectPath, setConnectPath] = useState('');
-  const [connecting, setConnecting] = useState(false);
+  const [result, setResult] = useState<InitProjectResult | null>(null);
+  const [resultEngine, setResultEngine] = useState<EngineKey>('Empty');
+  const [finalPath, setFinalPath] = useState<string>('');
 
-  const handleInit = useCallback(async () => {
-    if (!path.trim()) return;
-    setDetecting(true);
+  // modal state
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerMode, setPickerMode] = useState<PickerMode>('connect');
+
+  // ─── Connect tab state ────────────────────────────────────────
+  const [connectPath, setConnectPath] = useState('');
+  const [connectPasted, setConnectPasted] = useState('');
+  const [connectingBusy, setConnectingBusy] = useState(false);
+  // When "init-empty" intent fires, we switch to asking for engine:
+  const [connectEmptyEngine, setConnectEmptyEngine] = useState<EngineKey | null>(null);
+
+  // ─── Create tab state ─────────────────────────────────────────
+  const [createParent, setCreateParent] = useState('');
+  const [createName, setCreateName] = useState('');
+  const [createEngine, setCreateEngine] = useState<EngineKey>('Godot');
+  const [createDescription, setCreateDescription] = useState('');
+  const [createConventions, setCreateConventions] = useState('');
+  const [createBusy, setCreateBusy] = useState(false);
+
+  // ─── Picker handlers ──────────────────────────────────────────
+
+  const openPicker = useCallback((mode: PickerMode) => {
     setError(null);
-    setResult(null);
+    setPickerMode(mode);
+    setPickerOpen(true);
+  }, []);
+
+  const handlePickerSelect = useCallback(
+    async (absPath: string, intent: 'reconnect' | 'connect-init' | 'init-empty' | null) => {
+      setPickerOpen(false);
+      setError(null);
+
+      if (pickerMode === 'create') {
+        setCreateParent(absPath);
+        return;
+      }
+
+      // Connect mode — three intents
+      setConnectPath(absPath);
+      if (intent === 'reconnect') {
+        // Just reload. Requires PROJECT_REPO_LOCAL_PATH to already match;
+        // surface guidance if reload doesn't load the project.
+        setConnectingBusy(true);
+        try {
+          await reloadProject();
+          // Check after reload
+          setTimeout(() => {
+            // ProjectState comes from SSE — read via api instead for certainty
+            void api.getProject().then((s) => {
+              if (s.loaded && s.source === absPath) {
+                router.push('/');
+              } else {
+                setError(
+                  `PROJECT_REPO_LOCAL_PATH is not set to this path. Edit .env → PROJECT_REPO_LOCAL_PATH=${absPath} → docker compose up -d server`
+                );
+              }
+            });
+          }, 200);
+        } finally {
+          setConnectingBusy(false);
+        }
+        return;
+      }
+
+      if (intent === 'connect-init') {
+        // Auto-detect engine and init
+        setConnectingBusy(true);
+        try {
+          const res = await api.initProject({ path: absPath });
+          setResult(res);
+          setResultEngine(engineFromDetected(res.detected.engine));
+          setFinalPath(absPath);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Init failed');
+        } finally {
+          setConnectingBusy(false);
+        }
+        return;
+      }
+
+      if (intent === 'init-empty') {
+        // Show engine picker inline (don't init yet)
+        setConnectEmptyEngine('Godot');
+        return;
+      }
+    },
+    [pickerMode, reloadProject, router]
+  );
+
+  const handleConnectEmptyInit = useCallback(async () => {
+    if (!connectEmptyEngine || !connectPath) return;
+    const tpl = ENGINE_TEMPLATES[connectEmptyEngine];
+    setConnectingBusy(true);
+    setError(null);
     try {
-      const res = await api.initProject({
-        path: path.trim(),
-        name: name.trim() || undefined,
-        description: description.trim() || undefined,
-        conventions: conventions.trim() || undefined,
-      });
+      const req: InitProjectRequest = {
+        path: connectPath,
+        engine: tpl.engine,
+        language: tpl.language,
+        testRunner: tpl.testRunner,
+      };
+      const res = await api.initProject(req);
       setResult(res);
+      setResultEngine(connectEmptyEngine);
+      setFinalPath(connectPath);
+      setConnectEmptyEngine(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Init failed');
     } finally {
-      setDetecting(false);
+      setConnectingBusy(false);
     }
-  }, [path, name, description, conventions]);
+  }, [connectEmptyEngine, connectPath]);
 
-  const handleConnect = useCallback(async () => {
-    if (!connectPath.trim()) return;
-    setConnecting(true);
+  // ─── Pasted path fallback (connect) ──────────────────────────
+
+  const handlePastedConnect = useCallback(async () => {
+    if (!connectPasted.trim()) return;
+    setConnectingBusy(true);
     setError(null);
     try {
       await reloadProject();
-      if (projectState.loaded) {
+      const s = await api.getProject();
+      if (s.loaded) {
         router.push('/');
       } else {
         setError(
-          `Could not load project. Make sure PROJECT_REPO_LOCAL_PATH=${connectPath.trim()} is set in .env and .ludus/project.yaml exists in that repo.`
+          `Could not load project. Make sure PROJECT_REPO_LOCAL_PATH=${connectPasted.trim()} is set and .ludus/project.yaml exists.`
         );
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Connection failed');
+      setError(e instanceof Error ? e.message : 'Connect failed');
     } finally {
-      setConnecting(false);
+      setConnectingBusy(false);
     }
-  }, [connectPath, reloadProject, projectState.loaded, router]);
+  }, [connectPasted, reloadProject, router]);
+
+  // ─── Create submit ────────────────────────────────────────────
+
+  const handleCreate = useCallback(async () => {
+    if (!createParent || !createName.trim()) return;
+    const tpl = ENGINE_TEMPLATES[createEngine];
+    setCreateBusy(true);
+    setError(null);
+    try {
+      const mk = await api.mkdir({ parent: createParent, name: createName.trim() });
+      const req: InitProjectRequest = {
+        path: mk.path,
+        engine: tpl.engine,
+        language: tpl.language,
+        testRunner: tpl.testRunner,
+        description: createDescription.trim() || undefined,
+        conventions: createConventions.trim() || undefined,
+      };
+      const res = await api.initProject(req);
+      setResult(res);
+      setResultEngine(createEngine);
+      setFinalPath(mk.path);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Create failed');
+    } finally {
+      setCreateBusy(false);
+    }
+  }, [createParent, createName, createEngine, createDescription, createConventions]);
+
+  // ─── Finish ───────────────────────────────────────────────────
 
   const handleFinish = useCallback(async () => {
     await reloadProject();
-    router.push('/');
-  }, [reloadProject, router]);
+    const s = await api.getProject();
+    if (s.loaded && s.source === finalPath) {
+      router.push('/');
+    } else {
+      setError(
+        `Project not loaded yet. Set PROJECT_REPO_LOCAL_PATH=${finalPath} in .env and run "docker compose up -d server", then click Reload again.`
+      );
+    }
+  }, [reloadProject, router, finalPath]);
 
-  // ─── Connected state: editorial summary card ──────────────
+  // ─── Connected state (already loaded) ──────────────────────────
+
   if (projectState.loaded && projectState.config && !result) {
     return (
       <div className="pt-8 max-w-3xl mx-auto">
@@ -124,7 +334,7 @@ export default function SetupPage() {
 
   return (
     <div className="pt-8 max-w-3xl mx-auto">
-      {/* Editorial header */}
+      {/* Header */}
       <header className="pb-6 border-b-2 border-[var(--ink)]">
         <div className="text-kicker text-[var(--burgundy)] mb-3">
           <span>Getting Started</span>
@@ -137,7 +347,7 @@ export default function SetupPage() {
         </h1>
         <p className="mt-4 text-base text-[var(--ink-2)] max-w-2xl leading-relaxed">
           <span className="dropcap" style={{ color: 'var(--burgundy)' }}>L</span>
-          udus scaffolds a <code className="px-1 py-0.5 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono text-sm">.ludus/</code> directory in your repo — engine auto-detected, room templates seeded, prd docs discovered. Feed it a path; it does the rest.
+          udus scaffolds a <code className="px-1 py-0.5 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono text-sm">.ludus/</code> directory in your repo — engine auto-detected, room templates seeded, prd docs discovered. Pick a folder; it does the rest.
         </p>
       </header>
 
@@ -154,173 +364,403 @@ export default function SetupPage() {
         </div>
       )}
 
-      <Tabs defaultValue="create" className="mt-6">
-        <TabsList>
-          <TabsTrigger value="create">
-            <Wand2 className="size-3.5 mr-1.5" />
-            Create New Project
-          </TabsTrigger>
-          <TabsTrigger value="connect">
-            <LinkIcon className="size-3.5 mr-1.5" />
-            Connect Existing Repo
-          </TabsTrigger>
-        </TabsList>
+      {/* Result screen takes over if init succeeded */}
+      {result ? (
+        <PostCreatePanel
+          engine={resultEngine}
+          finalPath={finalPath}
+          detected={result.detected}
+          yamlPath={result.yamlPath}
+          onFinish={handleFinish}
+        />
+      ) : (
+        <Tabs defaultValue="create" className="mt-6">
+          <TabsList>
+            <TabsTrigger value="create">
+              <Wand2 className="size-3.5 mr-1.5" />
+              Create New Project
+            </TabsTrigger>
+            <TabsTrigger value="connect">
+              <LinkIcon className="size-3.5 mr-1.5" />
+              Connect Existing Repo
+            </TabsTrigger>
+          </TabsList>
 
-        {/* ── Create new ────────────────────────────── */}
-        <TabsContent value="create" className="mt-6 space-y-5">
-          <div>
-            <label className="text-kicker text-[var(--muted-foreground)]">
-              Project repo path (absolute)
-            </label>
-            <div className="flex gap-2 mt-1.5">
-              <Input
-                type="text"
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-                placeholder="/path/to/your-game-repo"
-                className="font-mono text-xs flex-1"
-              />
-              <Button onClick={handleInit} disabled={detecting || !path.trim()}>
-                {detecting ? (
-                  <>
-                    <RefreshCw className="size-3.5 mr-1.5 animate-spin" />
-                    Detecting…
-                  </>
-                ) : (
-                  'Detect & Init'
-                )}
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
+          {/* ── Create ────────────────────────────────────── */}
+          <TabsContent value="create" className="mt-6 space-y-5">
             <div>
               <label className="text-kicker text-[var(--muted-foreground)]">
-                Project name (optional)
+                1. Parent folder
               </label>
-              <Input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Auto-derived from dir name"
-                className="mt-1.5 text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-kicker text-[var(--muted-foreground)]">
-                Description (optional)
-              </label>
-              <Input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="What kind of project is this?"
-                className="mt-1.5 text-xs"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-kicker text-[var(--muted-foreground)]">
-              Coding conventions (optional, injected into all agent prompts)
-            </label>
-            <textarea
-              value={conventions}
-              onChange={(e) => setConventions(e.target.value)}
-              rows={4}
-              placeholder="Use snake_case for variables. Signals use past tense (health_changed)..."
-              className="mt-1.5 w-full rounded-xs border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-mono focus:outline-none focus:border-[var(--burgundy)]"
-            />
-          </div>
-
-          {/* Detection result */}
-          {result && (
-            <div
-              className="rounded-sm p-5 mt-2"
-              style={{
-                border: '1px solid color-mix(in oklch, var(--forest) 30%, transparent)',
-                background: 'color-mix(in oklch, var(--forest) 6%, transparent)',
-              }}
-            >
-              <div className="text-kicker mb-2" style={{ color: 'var(--forest)' }}>
-                Project initialized successfully
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-xs mb-3">
-                <div>
-                  <span className="text-[var(--muted-foreground)]">Engine: </span>
-                  <span className="text-[var(--ink)] font-medium">{result.detected.engine}</span>
-                  {result.detected.engine_version && (
-                    <span className="text-[var(--ink-2)]"> {result.detected.engine_version}</span>
+              <div className="mt-2 flex items-center gap-3">
+                <div className="flex-1 rounded-xs border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-mono text-[var(--ink-2)] break-all min-h-[2.25rem] flex items-center">
+                  {createParent || (
+                    <span className="text-[var(--muted-foreground)]">
+                      No folder selected — click Browse
+                    </span>
                   )}
                 </div>
-                <div>
-                  <span className="text-[var(--muted-foreground)]">Language: </span>
-                  <span className="text-[var(--ink)] font-medium">{result.detected.language}</span>
-                </div>
-                {result.detected.test_runner && (
-                  <div>
-                    <span className="text-[var(--muted-foreground)]">Test runner: </span>
-                    <span className="text-[var(--ink)] font-medium">{result.detected.test_runner}</span>
-                  </div>
-                )}
-                <div>
-                  <span className="text-[var(--muted-foreground)]">PRD docs: </span>
-                  <span className="text-[var(--ink)] font-medium text-tabular">{result.prdDocsFound}</span>
-                </div>
+                <Button variant="outline" size="sm" onClick={() => openPicker('create')}>
+                  <FolderOpen className="size-3.5 mr-1.5" />
+                  Browse…
+                </Button>
               </div>
-              <div className="text-[11px] font-mono text-[var(--muted-foreground)] break-all mb-3">
-                {result.yamlPath}
-              </div>
-              <p className="text-xs text-[var(--ink-2)] mb-3 leading-relaxed">
-                Next: set{' '}
-                <code className="bg-[var(--paper)] px-1 py-0.5 rounded-xs border border-[var(--rule)] text-[var(--oxblood)]">
-                  PROJECT_REPO_LOCAL_PATH={result.yamlPath.replace('/.ludus/project.yaml', '')}
-                </code>{' '}
-                in <code className="bg-[var(--paper)] px-1 py-0.5 rounded-xs border border-[var(--rule)] text-[var(--oxblood)]">.env</code>, then click Finish.
-              </p>
-              <Button size="sm" onClick={handleFinish}>
-                Reload &amp; Go to Dashboard
-              </Button>
             </div>
-          )}
-        </TabsContent>
 
-        {/* ── Connect existing ──────────────────────── */}
-        <TabsContent value="connect" className="mt-6 space-y-5">
-          <p className="text-sm text-[var(--ink-2)] leading-relaxed">
-            If the repo already has a{' '}
-            <code className="px-1 py-0.5 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono text-xs">
-              .ludus/project.yaml
-            </code>
-            , just set the env var and reload.
-          </p>
-          <div>
-            <label className="text-kicker text-[var(--muted-foreground)]">Project repo path</label>
-            <div className="flex gap-2 mt-1.5">
-              <Input
-                type="text"
-                value={connectPath}
-                onChange={(e) => setConnectPath(e.target.value)}
-                placeholder="/path/to/existing-repo"
-                className="font-mono text-xs flex-1"
-              />
-              <Button onClick={handleConnect} disabled={connecting || !connectPath.trim()}>
-                {connecting ? 'Loading…' : 'Connect'}
-              </Button>
+            {createParent && (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-kicker text-[var(--muted-foreground)]">
+                      2. Project name
+                    </label>
+                    <Input
+                      value={createName}
+                      onChange={(e) => setCreateName(e.target.value)}
+                      placeholder="my-new-game"
+                      className="mt-1.5 font-mono text-xs"
+                    />
+                    <p className="mt-1 text-[10px] text-[var(--muted-foreground)] font-mono">
+                      Creates: {createParent}/{createName || '…'}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="text-kicker text-[var(--muted-foreground)]">
+                      3. Project type
+                    </label>
+                    <div className="mt-1.5">
+                      <Select
+                        value={createEngine}
+                        onValueChange={(v) => setCreateEngine(v as EngineKey)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(Object.keys(ENGINE_TEMPLATES) as EngineKey[]).map((k) => (
+                            <SelectItem key={k} value={k}>
+                              {ENGINE_TEMPLATES[k].label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-kicker text-[var(--muted-foreground)]">
+                    Description (optional)
+                  </label>
+                  <Input
+                    value={createDescription}
+                    onChange={(e) => setCreateDescription(e.target.value)}
+                    placeholder="What kind of project is this?"
+                    className="mt-1.5 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-kicker text-[var(--muted-foreground)]">
+                    Coding conventions (optional, injected into all agent prompts)
+                  </label>
+                  <textarea
+                    value={createConventions}
+                    onChange={(e) => setCreateConventions(e.target.value)}
+                    rows={3}
+                    placeholder="Use snake_case for variables. Signals use past tense..."
+                    className="mt-1.5 w-full rounded-xs border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-mono focus:outline-none focus:border-[var(--burgundy)]"
+                  />
+                </div>
+
+                <Button
+                  onClick={handleCreate}
+                  disabled={createBusy || !createName.trim()}
+                >
+                  {createBusy ? (
+                    <>
+                      <RefreshCw className="size-3.5 mr-1.5 animate-spin" />
+                      Creating…
+                    </>
+                  ) : (
+                    'Create & Initialize'
+                  )}
+                </Button>
+              </>
+            )}
+          </TabsContent>
+
+          {/* ── Connect ───────────────────────────────────── */}
+          <TabsContent value="connect" className="mt-6 space-y-5">
+            <p className="text-sm text-[var(--ink-2)] leading-relaxed">
+              Connect to an existing repo. Ludus detects the engine and scaffolds <code className="px-1 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono text-xs">.ludus/</code> if missing.
+            </p>
+
+            <div>
+              <label className="text-kicker text-[var(--muted-foreground)]">
+                Project folder
+              </label>
+              <div className="mt-2 flex items-center gap-3">
+                <div className="flex-1 rounded-xs border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-mono text-[var(--ink-2)] break-all min-h-[2.25rem] flex items-center">
+                  {connectPath || (
+                    <span className="text-[var(--muted-foreground)]">
+                      No folder selected — click Browse
+                    </span>
+                  )}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openPicker('connect')}
+                  disabled={connectingBusy}
+                >
+                  <FolderOpen className="size-3.5 mr-1.5" />
+                  Browse…
+                </Button>
+              </div>
             </div>
-          </div>
-          <div className="text-xs text-[var(--muted-foreground)] leading-relaxed pt-2 border-t border-[var(--rule)]">
-            <span className="text-kicker text-[var(--ink-2)] mr-2">Note</span>
-            You need to manually set{' '}
-            <code className="px-1 py-0.5 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono">
-              PROJECT_REPO_LOCAL_PATH
-            </code>{' '}
-            in{' '}
-            <code className="px-1 py-0.5 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono">.env</code>{' '}
-            to the path above, then restart the server or click &quot;Connect&quot;. The dashboard reads the env var at server boot time.
-          </div>
-        </TabsContent>
-      </Tabs>
+
+            {/* Empty folder — engine picker prompt */}
+            {connectEmptyEngine !== null && (
+              <div
+                className="rounded-sm p-4 space-y-3"
+                style={{
+                  border: '1px solid color-mix(in oklch, var(--burgundy) 30%, transparent)',
+                  background: 'color-mix(in oklch, var(--burgundy) 6%, transparent)',
+                }}
+              >
+                <div className="text-xs text-[var(--ink-2)]">
+                  This folder is empty. Pick a project type to initialize with:
+                </div>
+                <div className="flex items-center gap-2">
+                  <Select
+                    value={connectEmptyEngine}
+                    onValueChange={(v) => setConnectEmptyEngine(v as EngineKey)}
+                  >
+                    <SelectTrigger className="max-w-[220px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(ENGINE_TEMPLATES) as EngineKey[]).map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {ENGINE_TEMPLATES[k].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    size="sm"
+                    onClick={handleConnectEmptyInit}
+                    disabled={connectingBusy}
+                  >
+                    {connectingBusy ? 'Initializing…' : 'Initialize'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConnectEmptyEngine(null)}
+                    disabled={connectingBusy}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Advanced fallback */}
+            <details className="text-xs">
+              <summary className="cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--ink-2)]">
+                Advanced: paste absolute path
+              </summary>
+              <div className="mt-3 space-y-2">
+                <div className="flex gap-2">
+                  <Input
+                    value={connectPasted}
+                    onChange={(e) => setConnectPasted(e.target.value)}
+                    placeholder="/path/to/existing-repo"
+                    className="font-mono text-xs flex-1"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={handlePastedConnect}
+                    disabled={connectingBusy || !connectPasted.trim()}
+                  >
+                    {connectingBusy ? 'Loading…' : 'Connect'}
+                  </Button>
+                </div>
+                <p className="text-[var(--muted-foreground)] leading-relaxed">
+                  You must set <code className="px-1 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono">PROJECT_REPO_LOCAL_PATH</code> in <code className="px-1 rounded-xs bg-[var(--surface)] text-[var(--oxblood)] font-mono">.env</code> to the path above and restart the server for the mount to take effect.
+                </p>
+              </div>
+            </details>
+          </TabsContent>
+        </Tabs>
+      )}
+
+      <FolderPickerModal
+        open={pickerOpen}
+        mode={pickerMode}
+        onClose={() => setPickerOpen(false)}
+        onSelect={handlePickerSelect}
+      />
     </div>
   );
+}
+
+// ─── PostCreatePanel ────────────────────────────────────────────────
+
+function PostCreatePanel({
+  engine,
+  finalPath,
+  detected,
+  yamlPath,
+  onFinish,
+}: {
+  engine: EngineKey;
+  finalPath: string;
+  detected: InitProjectResult['detected'];
+  yamlPath: string;
+  onFinish: () => void;
+}) {
+  const steps = useMemo(() => NEXT_STEPS[engine], [engine]);
+  const envLineCmd = `PROJECT_REPO_LOCAL_PATH=${finalPath}`;
+
+  return (
+    <div
+      className="mt-6 rounded-sm p-6 space-y-5"
+      style={{
+        border: '1px solid color-mix(in oklch, var(--forest) 30%, transparent)',
+        background: 'color-mix(in oklch, var(--forest) 6%, transparent)',
+      }}
+    >
+      <div>
+        <div className="text-kicker mb-2" style={{ color: 'var(--forest)' }}>
+          .ludus/ initialized
+        </div>
+        <h2 className="text-xl font-[var(--font-display)] text-[var(--ink)]">
+          Next steps — {ENGINE_TEMPLATES[engine].label}
+          <span className="italic text-[var(--burgundy)]">.</span>
+        </h2>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <span className="text-[var(--muted-foreground)]">Engine: </span>
+          <span className="text-[var(--ink)] font-medium">{detected.engine}</span>
+          {detected.engine_version && (
+            <span className="text-[var(--ink-2)]"> {detected.engine_version}</span>
+          )}
+        </div>
+        <div>
+          <span className="text-[var(--muted-foreground)]">Language: </span>
+          <span className="text-[var(--ink)] font-medium">{detected.language}</span>
+        </div>
+      </div>
+
+      {/* Path + copy */}
+      <div className="space-y-1.5">
+        <div className="text-kicker text-[var(--muted-foreground)]">Project path</div>
+        <div className="flex items-stretch gap-2">
+          <code className="flex-1 rounded-xs border border-[var(--rule)] bg-[var(--paper)] px-3 py-2 text-xs font-mono text-[var(--ink)] break-all">
+            {finalPath}
+          </code>
+          <CopyButton text={finalPath} label="Copy path" />
+        </div>
+      </div>
+
+      {/* Steps */}
+      <ol className="space-y-3">
+        {steps.map((step, i) => (
+          <li key={i} className="flex gap-3">
+            <span
+              className="shrink-0 inline-flex items-center justify-center size-5 rounded-full text-[10px] font-mono tabular-nums"
+              style={{
+                background: 'var(--forest)',
+                color: 'var(--paper)',
+              }}
+            >
+              {i + 1}
+            </span>
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <div className="text-xs text-[var(--ink-2)] leading-relaxed">{step.text}</div>
+              {step.command && (
+                <div className="flex items-stretch gap-2">
+                  <code className="flex-1 rounded-xs border border-[var(--rule)] bg-[var(--paper)] px-2 py-1.5 text-[11px] font-mono text-[var(--oxblood)] break-all">
+                    {step.command.replace('{PATH}', finalPath)}
+                  </code>
+                  <CopyButton text={step.command.replace('{PATH}', finalPath)} label="Copy" />
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      {/* Env line */}
+      <div className="pt-4 border-t border-[var(--rule)] space-y-2">
+        <div className="text-kicker text-[var(--muted-foreground)]">
+          Final: set env var + restart server
+        </div>
+        <p className="text-xs text-[var(--ink-2)] leading-relaxed">
+          Add this to <code className="px-1 rounded-xs bg-[var(--paper)] border border-[var(--rule)] text-[var(--oxblood)] font-mono">.env</code> then <code className="px-1 rounded-xs bg-[var(--paper)] border border-[var(--rule)] text-[var(--oxblood)] font-mono">docker compose up -d server</code>:
+        </p>
+        <div className="flex items-stretch gap-2">
+          <code className="flex-1 rounded-xs border border-[var(--rule)] bg-[var(--paper)] px-2 py-1.5 text-[11px] font-mono text-[var(--oxblood)] break-all">
+            {envLineCmd}
+          </code>
+          <CopyButton text={envLineCmd} label="Copy env line" />
+        </div>
+        <div className="text-[10px] font-mono text-[var(--muted-foreground)] break-all pt-1">
+          YAML at: {yamlPath}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 pt-2">
+        <Button size="sm" onClick={onFinish}>
+          <ExternalLink className="size-3.5 mr-1.5" />
+          Reload &amp; Go to Dashboard
+        </Button>
+        <span className="text-[10px] text-[var(--muted-foreground)]">
+          (requires the env + restart above to take effect)
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  }, [text]);
+
+  return (
+    <button
+      onClick={handleCopy}
+      className="shrink-0 inline-flex items-center gap-1.5 rounded-xs border border-[var(--rule-strong)] bg-[var(--paper)] px-2 py-1.5 text-[10px] font-mono text-[var(--ink-2)] hover:text-[var(--burgundy)] hover:border-[var(--burgundy)] transition-colors"
+      title={label}
+    >
+      {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+      <span>{copied ? 'Copied' : label}</span>
+    </button>
+  );
+}
+
+// ─── Helpers ────────────────────────────────────────────────────────
+
+function engineFromDetected(engine: string): EngineKey {
+  const map: Record<string, EngineKey> = {
+    Godot: 'Godot',
+    Rust: 'Rust',
+    Node: 'Node',
+    Go: 'Go',
+    Python: 'Python',
+  };
+  return map[engine] ?? 'Empty';
 }

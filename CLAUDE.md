@@ -38,3 +38,7 @@ When you make a change that affects architecture, schemas, project structure, ev
 Always read [DESIGN.md](./DESIGN.md) before making any visual or UI decisions. All font choices, colors, spacing, border radius, and aesthetic direction are defined there. Do not deviate without explicit user approval.
 
 Direction: **Editorial Workbench** — Fraunces serif + Instrument Sans + JetBrains Mono, warm paper light mode default, burgundy + forest accents, hierarchical radius (pills round, cards 4-6px, inputs 3px), motion only when meaningful. In QA or design reviews, flag any code that drifts from DESIGN.md.
+
+## VibeHub
+
+This project uses VibeHub. Use the vibehub.* MCP tools to pull context (get_file_context, get_team_conventions, query_why) before non-trivial edits, and to record decisions (record_decision, add_question, add_constraint) as they are made.

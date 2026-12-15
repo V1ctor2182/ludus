@@ -18,7 +18,7 @@ description: >
 ## 前置条件
 
 - meta/ 目录已初始化，Room 和 milestones 已定义
-- 基础架构 Room 已完成
+- Provider 架构已完成
 
 ## 执行步骤
 
@@ -31,9 +31,9 @@ description: >
 ### Phase 1: 定位 Milestone
 
 2. 解析 Room + Milestone：
-   - 显式："做 user-auth m1" → room=user-auth, milestone=m1
+   - 显式："做 news-data m1" → room=02-news-data, milestone=m1
    - "下一个" → 读当前 Room progress.yaml 找下一个 `status: pending`
-   - 语义推断："实现 checkout 逻辑" → 匹配 milestone name
+   - 语义推断："实现 Z-score 计算" → 匹配 milestone name
 
 3. 读 Room progress.yaml，确认 milestone 为 `pending` / `in_progress`。
    `completed` → 提示用户 "已完成，重做还是跳下一个？"
@@ -70,11 +70,11 @@ description: >
      思路: {1-2 句}（完整路径必填，快速路径可省）
      步骤: numbered sub-tasks，每步含内容 / 预估行数 / 测试点
      Corner cases（必覆盖以下类别，缺项要说明为什么不适用）:
-       - 空输入: 空数组 / 空字符串 / 空对象
-       - 类型边界: 数值 vs 字符串, scalar vs 集合, null/undefined
-       - 资源缺失: 依赖未注入, 文件不存在, 字段不存在
+       - 空输入: tickers=[], factor_names=[], empty DataFrame
+       - 类型边界: datetime.date vs Timestamp, scalar vs Series
+       - 资源缺失: setter 未注入, 文件不存在, 字段不存在
        - 名字冲突 / 重复 / shadow
-       - 错误传播: 下游 throw 时的处理方式
+       - 错误传播: 下游 raise 时的处理方式
      优缺点: {至少各 1 条}
    ```
 
@@ -111,11 +111,11 @@ description: >
 10. **Smoke-test real interfaces**（写详细测试前必做）——用 2 秒脚本验证假设：
 
     ```bash
-    node -e "
-    const { SessionStore } = require('./src/auth/session');
-    const s = new SessionStore();
-    console.log(Object.keys(s));
-    console.log(typeof s.create, typeof s.verify);
+    python -c "
+    from stockbee.factor_data import Alpha158
+    a = Alpha158()
+    print(a.list_factor_names()[:20])
+    print('KMID' in a, a.max_lookback('MA5'))
     "
     ```
     确认：导入路径、公开 API 实际返回类型/形状/名字、依赖对象能构造。
@@ -150,35 +150,146 @@ description: >
     🔍 Code Review 汇总
       Codex: 2 CRITICAL / 1 HIGH / 3 MEDIUM
       Subagent: 0 CRITICAL / 2 HIGH / 4 MEDIUM / 3 LOW
-      必修: ✴️ [C1] Date vs string 类型 mismatch (line 145) → normalize helper
-            ✴️ [C2] 空输入未短路 crash 下游 (line 148) → empty guard
-            ⚠️ [H1] 边界条件遗漏 (line 264) → 补齐 guard
-      LOW（要 defer？）: · [L1] 返回 schema 不统一 → 统一类型定义 / ...
+      必修: ✴️ [C1] date vs Timestamp 类型 mismatch (line 145) → normalize helper
+            ✴️ [C2] 空 ohlcv 未短路 crash Evaluator (line 148) → empty guard
+            ⚠️ [H1] IC 前向收益截尾 (line 264) → 多取 shift 天
+      LOW（要 defer？）: · [L1] list_factors schema 不统一 → TypedDict / ...
     修复并重跑测试？(y/n/选择性)
     ```
 
 16. 修复后重跑全量测试，必须全绿才进 Phase 4。
 
-### Phase 4: Commit-Sync（内置 commit-sync 逻辑）
+### Phase 4: 调用 Commit-Sync skill（完整流程，不简化）
 
-17. 生成 commit：格式 `[room-id] type: milestone 描述`；只 stage 本 milestone 相关文件（Phase 0 发现的无关改动不 stage）；commit + push。
+**重要**：本 Phase MUST 走完整 commit-sync 流程（见 claude-skills/commit-sync/SKILL.md
+Phase 1-7），不能只 `git commit + 更新 progress.yaml`。缺失任何步骤都会让 room-status
+统计失准 / 失去 change 历史可追溯性。
 
-18. 更新 Room 元数据（**只更新该 milestone 部分**）：
-    - progress.yaml: milestone → `completed`、追加 commit hash
-    - spec.md: 增量更新（不重写整个文件）
-    - 如果是最后一个 milestone → 更新 room.yaml lifecycle、_tree.yaml status
+按顺序执行：
 
-19. **禁止**整个 Room 的 spec 大重写（那是全部完成后的事）。
+**17. 变更分析 + Anchor tracking（commit-sync Phase 1-2）**
+- `git status` + `git diff` 扫描本 milestone 的所有文件
+- 对每个受影响 Room 的 specs/*.yaml，检查 anchors：
+  - 文件重命名/移动 → 更新 `anchors.file`
+  - 函数/类签名变了 → 更新 `anchors.symbols`
+  - 逻辑修改（语义变更） → 标记 spec 为 `stale`
+- 如果本 milestone 产出是纯新代码且现有 spec 未配 anchors，可跳过（大多数情况）。
+
+**18. Draft → Active 检测（commit-sync Phase 3）**
+- 若有 `state: draft` spec 的功能被本 milestone 实现 → 升级为 `active`。
+- 目前 career-system 所有 spec 都是 active，实际跳过，但流程要走。
+
+**19. 跨 Room 冲突检测（commit-sync Phase 4）**
+- 若修改了 `type: contract` 的 spec anchor → 查找 depends_on 该 spec 的其他 Room。
+- career-system 目前没有 contract spec 类型，但未来 API 接口化后必须跑。
+
+**20. 创建 change spec（commit-sync Phase 6b，**关键步骤 MUST 做**）**
+- 在本 Room 的 `specs/` 目录创建 `change-{YYYY-MM-DD}-{milestone-id}.yaml`：
+  ```yaml
+  spec_id: "change-2026-04-23-m1-xxx"
+  type: change
+  state: active
+  intent:
+    summary: "m1: {milestone 简短描述}"
+    detail: |
+      Files created: ...
+      Files modified: ...
+      Verification: ...
+      Dependencies introduced: ...
+  indexing:
+    type: change
+    priority: high
+    layer: feature
+    domain: "04-career-system"
+    tags: [milestone, m1, ...]
+  provenance:
+    source_type: commit
+    confidence: 1.0
+    source_ref: "commit {hash}"
+  relations:
+    - "implements intent-{...}-001 (mN/total)"
+    - "depends_on change-{previous-milestone}"
+  anchors: []
+  created_at: "{today}"
+  updated_at: "{today}"
+  ```
+
+**21. 生成 commit + push（commit-sync Phase 6f-h）**
+- Commit message 格式：`[room-id] mN: {短描述}`
+- **只 stage 本 milestone 相关文件** — Phase 0 发现的无关 dirty state 不 stage
+- 包含：代码文件 + 本次新建的 change spec + 更新过的 progress.yaml + spec.md（增量）
+- commit + push
+
+**22. 更新 progress.yaml（commit-sync Phase 6d 结构化格式，MUST 做）**
+- 单个 milestone 部分：status → `completed`、记 `commit_hash`
+- **Room 级 `commits:` 列表追加一条结构化记录**：
+  ```yaml
+  commits:
+    - hash: "{git-hash}"
+      date: "{today}"
+      message: "{commit message 首行}"
+      files_changed: {N}
+      specs_affected:
+        - "change-{date}-{id} (created)"
+        - "{其他被动过的 spec-id} ({operation})"
+      milestones_affected:
+        - "{milestone-id} (→ completed)"
+  ```
+- 在文件末尾加 `completion: {N/total * 100}` 字段
+
+**23. 更新 spec.md（commit-sync Phase 6c，增量更新）**
+- 更新 Milestones 段该 milestone 行 → ✅ + 实际行数 / files 数
+- 更新 Status 行的分子（N/total completed）
+- **禁止整个 Room 的 spec 大重写**（除非是最后一个 milestone 时允许 rewrite 汇总）
+
+**24. 最后一个 milestone 的额外工作（commit-sync Phase 6d/e）**
+如果本 milestone 是 Room 的最后一个：
+- `room.yaml` lifecycle: `planning` → `active`
+- `_tree.yaml` 该 feature 节点 lifecycle 同步
+- `spec.md` 允许全量 rewrite（汇总所有 milestone + 下游 feature 对接点）
+
+**25. 向上传播（commit-sync Phase 6e，**关键步骤 MUST 做**）**
+- 父 sub-epic 的 `progress.yaml` 重算 `completion = avg(子 feature completion)`
+- 祖父 epic 的 `progress.yaml` 同样重算
+- `00-project-room/progress.yaml` 同样（顶层）
+- lifecycle 传播规则：
+  - 第一个子 Room 开始 `active` / 有 completed milestone → 父 Room `planning → in_progress`
+  - 所有子 Room `active` → 父 Room → `active`
+- `_tree.yaml` 同步 lifecycle
+- 更新每一级的 `status_note`
+
+**26. Phase 7 验证（commit-sync Phase 7，MUST 做）**
+逐项检查，不过立即修复 + `git add + git commit --amend`：
+
+- **a. Anchor 完整性**：受影响 Room 的 specs/*.yaml 的 anchors 非空且指向的
+  文件/符号存在
+- **b. Change spec 完整性**：本 milestone 的 change-*.yaml 存在且 `source_ref`
+  指向正确 commit hash
+- **c. Progress 完整性**：`commits:` 列表包含本次 hash；`completion` 字段正确
+- **d. 向上传播完整性**：父 Room / epic / project 的 completion 已更新；
+  lifecycle 已传播
+- **e. Stage 完整性**：`git status` 无遗漏的 META 文件未 staged
+
+**27. 输出完成摘要**
+```
+✅ [room-id] mN-xxx completed
+  commit:  {hash}
+  scope:   {N} 行（预估 M）
+  specs:   change-{date}-{id} created, {其他}
+  progress: {room} N/total, {sub-epic} N%, {epic} N%
+  verification: Phase 7 通过
+下一个 milestone: ...
+```
 
 ### Phase 5: 暂停等待
 
 20. 展示完成摘要：
     ```
-    ✅ [user-auth] m1-session-store completed
+    ✅ [03-macro-data] m1-Parquet时间序列 completed
        commit: abc1234  files: 2 added, 0 modified  tests: 8 new / 141 all pass
        review: 2 CRITICAL + 1 HIGH fixed, 3 LOW deferred
-       progress: user-auth 20% (1/5)
-    下一个 milestone: m2-login-flow
+       progress: 03-macro-data 20% (1/5)
+    下一个 milestone: m2-FRED指标采集
     说 "下一个" 继续，或给其他指令。
     ```
 

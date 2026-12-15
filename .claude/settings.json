@@ -7,10 +7,120 @@
       "Bash(grep -n \"AGENT_CONTAINER_LABEL\\\\|'zombie-farm\\\\.\" apps/server/src/services/launcher/*.ts)",
       "Bash(pkill -9 -f vitest)",
       "Bash(git mv:*)",
-      "Bash(grep -l \"zombie\\\\|Godot\\\\|GUT\\\\|GDScript\" knowledge/*.md)"
+      "Bash(grep -l \"zombie\\\\|Godot\\\\|GUT\\\\|GDScript\" knowledge/*.md)",
+      "Bash(grep -n \"packages.*@harness\\\\|docker.*label\\\\|harness=agent\\\\|zombie-farm=agent\" /Users/victor/work/godot-self-evolve-implementation-system/harness-system/basic-doc/techdesign/*.md)",
+      "Bash(grep -v \"node_modules\\\\|\\\\.git$\\\\|^total\")",
+      "Bash(grep -l \"zombie\\\\|Godot\\\\|GUT\\\\|gdscript\" knowledge/*.md)",
+      "Bash(grep -v \"node_modules\\\\|\\\\.git$\\\\|^total\\\\|dist\")",
+      "Bash(grep -l \"stale\\\\|outdated\\\\|deprecated\" /Users/victor/work/godot-self-evolve-implementation-system/harness-system/rooms/*/specs/*.yaml)",
+      "Bash(grep -r \"knowledge\" /Users/victor/work/godot-self-evolve-implementation-system/harness-system/rooms/04-knowledge-system/specs/*.yaml)",
+      "Bash(cat /Users/victor/work/godot-self-evolve-implementation-system/harness-system/rooms/10-game-rooms/{specs}/intent*)",
+      "Bash(find /Users/victor/work/godot-self-evolve-implementation-system/harness-system -name \"_tree.yaml\" -exec grep -l \"10-game\" {} \\\\;)",
+      "Bash(find rooms:*)",
+      "Bash(grep -r \"zombie\\\\|Zombie\\\\|Godot\\\\|GUT\\\\|GDScript\" rooms/*/specs/intent-*.yaml rooms/*/0*/specs/intent-*.yaml)",
+      "Bash(grep \"lifecycle:\" rooms/*/room.yaml rooms/*/0*/room.yaml)",
+      "Bash(grep \"^state:\" rooms/*/specs/intent-*.yaml rooms/*/0*/specs/intent-*.yaml)",
+      "Bash(grep -rl \"^state: draft\" rooms/*/specs/intent-*.yaml rooms/*/0*/specs/intent-*.yaml)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system status --short)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system diff --stat -- apps/dashboard/src/app/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system commit -m ' *)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/setup/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/inbox/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/cycles/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/rooms/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/assets/page.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/dashboard/src/app/layout.tsx)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system log --oneline origin/feat/harness-project-setup..HEAD)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system push)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/server/Dockerfile)",
+      "Bash(docker compose *)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add -u apps/server/src/migrations/)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add package.json package-lock.json packages/shared/package.json apps/server/package.json apps/server/src/ apps/server/tests/ apps/dashboard/package.json apps/dashboard/next.config.ts)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add apps/server/src/config.ts docker-compose.yml .env.example)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add packages/shared/src/constants.ts apps/server/src/services/launcher/container.ts apps/server/src/services/launcher/orphan-recovery.ts apps/server/tests/services/launcher/container.test.ts docker/agent/Dockerfile docker-compose.yml)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system add CHANGELOG.md CLAUDE.md DESIGN.md README.md agents/ basic-doc/ rooms/)",
+      "Bash(git -C /Users/victor/work/godot-self-evolve-implementation-system/harness-system log --oneline -6)",
+      "Bash(grep -E \"\\\\.\\(gd|gdscript|ts|js\\)$\")",
+      "Bash(docker volume *)",
+      "Bash(xargs sed *)",
+      "Bash(curl -s http://127.0.0.1:3001/api/health)",
+      "Bash(curl -s -X POST http://127.0.0.1:3001/api/project/init -H 'Content-Type: application/json' -d '{\"path\": \"/tmp/fake-project\", \"name\": \"fake\"}')",
+      "Bash(curl -s http://127.0.0.1:3000/)",
+      "Bash(curl -s http://127.0.0.1:3000/setup)",
+      "Bash(grep -oE '\\(Point[^<]{0,40}|\\\\.ludus/|\\\\.harness/\\)')",
+      "Read(//private/etc/**)",
+      "Bash(curl -sk https://victorz.ludus/api/health)",
+      "Bash(gh label *)",
+      "Bash(wait)",
+      "WebFetch(domain:api.github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(sudo lsof *)",
+      "Bash(sudo launchctl *)",
+      "Read(//Library/LaunchDaemons/**)",
+      "Bash(sudo kill *)",
+      "Read(//opt/homebrew/etc/**)",
+      "Bash(/opt/homebrew/opt/caddy/bin/caddy validate *)",
+      "Bash(lsof -nP -iTCP:443 -sTCP:LISTEN)",
+      "Bash(lsof -nP -iTCP:80 -sTCP:LISTEN)",
+      "Bash(launchctl list *)",
+      "Bash(curl -k -s -o /dev/null -w \"victorz.basecamp HTTP %{http_code}\\\\n\" https://victorz.basecamp)",
+      "Bash(curl -k -s -o /dev/null -w \"api.victorz.basecamp HTTP %{http_code}\\\\n\" https://api.victorz.basecamp)",
+      "Bash(curl -k -s -o /dev/null -w \"victorz.ludus HTTP %{http_code}\\\\n\" https://victorz.ludus/api/health)",
+      "Bash(lsof -nP -iTCP:5173 -sTCP:LISTEN)",
+      "Bash(lsof -nP -iTCP:5174 -sTCP:LISTEN)",
+      "Bash(curl -k -s https://victorz.ludus/api/health)",
+      "Bash(curl -s -o /dev/null -w \"127.0.0.1:5173 HTTP %{http_code}\\\\n\" --max-time 2 http://127.0.0.1:5173)",
+      "Bash(curl -s -o /dev/null -w \"[::1]:5173 HTTP %{http_code}\\\\n\" --max-time 2 http://[::1]:5173)",
+      "Bash(caddy reload *)",
+      "Bash(curl -k -s https://victorz.basecamp)",
+      "Bash(curl -k -s -o /dev/null -w \"%{http_code}\\\\n\" \"https://victorz.ludus/api/fs/browse\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" \"http://localhost:3001/api/fs/browse\")",
+      "Bash(awk '{print $2}')",
+      "Bash(curl -k -s https://victorz.ludus/setup)",
+      "Bash(curl -k -s -o /dev/null -w \"setup page HTTP %{http_code}\\\\n\" https://victorz.ludus/setup)",
+      "Bash(curl -k -s https://victorz.ludus/api/project)",
+      "Bash(curl -k -s -X POST https://victorz.ludus/api/project/reload)",
+      "Bash(chmod +x .vibehub/vibehub-hook.mjs)",
+      "Bash(node -e \"JSON.parse\\(require\\('fs'\\).readFileSync\\('.claude/settings.json','utf8'\\)\\); console.log\\('settings.json OK'\\)\")",
+      "Bash(git check-ignore *)"
     ],
     "additionalDirectories": [
-      "/Users/victor/work/godot-self-evolve-implementation-system/harness-system/agents"
+      "/Users/victor/work/godot-self-evolve-implementation-system/harness-system/agents",
+      "/private/tmp",
+      "/opt/homebrew/etc"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .vibehub/vibehub-hook.mjs session-start"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .vibehub/vibehub-hook.mjs pre-tool-use"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .vibehub/vibehub-hook.mjs post-tool-use"
+          }
+        ]
+      }
     ]
   }
 }

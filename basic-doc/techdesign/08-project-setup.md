@@ -93,12 +93,31 @@ project:
 
 ### Via Dashboard (recommended)
 
-1. Navigate to `/setup` (or click "Setup Project" on the empty Home page)
-2. Enter the absolute path to your game repo
-3. Click **"Detect & Init"** — harness auto-detects the engine and scaffolds `.ludus/`
-4. Review the generated config, edit name/description/conventions if needed
-5. Set `PROJECT_REPO_LOCAL_PATH=/your/path` in harness `.env`
-6. Click **"Reload & Go to Dashboard"** — the project badge lights up
+The `/setup` page has **two modes** via tabs — both use a server-backed folder picker; no typing absolute paths.
+
+#### Connect — point at an existing repo
+
+1. Navigate to `/setup` → **Connect Existing Repo** tab
+2. Click **Browse…** → drill through `$HOME` → pick your game folder
+3. Picker reads the folder and shows badges:
+   - `.ludus` pill → repo already initialized → footer button is **Reconnect**
+   - engine badge (Godot / Rust / Node / Go / Python) → repo has project files but no `.ludus/` → footer button is **Connect & Initialize**
+   - no badge + folder is inside `LUDUS_PROJECTS_ROOT` → footer button is **Initialize .ludus/ here** (prompts for engine type inline)
+   - no badge + folder outside `LUDUS_PROJECTS_ROOT` → button disabled (you must move the repo under the projects root OR set `PROJECT_REPO_LOCAL_PATH` + restart compose)
+4. Click the button. On Reconnect/Connect, setup calls `/api/project/reload` or `/api/project/init`. On init, a **Next steps** card appears with per-engine instructions.
+5. Follow the env-var + restart instruction at the bottom of the Next steps card, then click **Reload & Go to Dashboard**.
+
+Fallback: `<details>Advanced: paste absolute path</details>` below the browse UI for power users.
+
+#### Create New — scaffold a fresh project
+
+1. Navigate to `/setup` → **Create New Project** tab
+2. Click **Browse…** → drill to the parent folder under `LUDUS_PROJECTS_ROOT` (default `~/ludus-projects`). Folders outside that root render at 50% opacity with a tooltip.
+3. Inside the picker, use `[+ New subfolder]` if you want to mkdir right away; otherwise just **Select parent folder**.
+4. Fill the form: **Project name** (becomes folder name), **Project type** (Godot / Rust / Node / Go / Python / Empty), optional Description + Conventions.
+5. Click **Create & Initialize** → server `mkdir`s the subfolder, writes `.ludus/project.yaml` (engine from your selection), creates `.ludus/rooms/` + `prd/README.md`.
+6. **Next steps** card shows per-engine instructions — e.g., for Godot: "Open Godot → Import → pick this folder → Godot creates `project.godot`." **Ludus never writes engine project files itself** (stays project-agnostic).
+7. Copy the env line, paste into `.env`, `docker compose restart server`, then **Reload & Go to Dashboard**.
 
 ### Via API
 
@@ -122,6 +141,39 @@ your-game/
 │   └── rooms/             ← empty dir for Feature Rooms
 └── prd/
     └── README.md          ← template explaining PRD format
+```
+
+## P4.5. Filesystem Sandbox (folder picker)
+
+The folder picker is backed by two server endpoints under `/api/fs/`:
+
+| Endpoint | Purpose | Sandbox root |
+|---|---|---|
+| `GET /api/fs/browse?path=` | Lists dir entries with `.ludus` / engine badges | `LUDUS_BROWSE_ROOT` (default `$HOME`, read-only) |
+| `POST /api/fs/mkdir` | Creates a subfolder | `LUDUS_PROJECTS_ROOT` (default `$HOME/ludus-projects`, read-write) |
+
+**Two sandboxes, not one.** Browsing is read-only over the whole home dir so users can find existing repos to Connect. Writing is restricted to a narrow, dedicated projects root so a compromised agent can't scribble into `~/.ssh`, `~/.aws`, shell rc files, etc.
+
+**Docker bind mounts** (see `docker-compose.yml` — server service):
+
+```yaml
+- ${HOME}:${HOME}:ro                                           # browse
+- ${LUDUS_PROJECTS_ROOT:-${HOME}/ludus-projects}:...:rw        # write
+```
+
+Run `mkdir -p ~/ludus-projects` before first `docker compose up` so the rw mount has something to attach to.
+
+**Security posture:**
+- `assertInSandbox()` runs `fs.realpath()` on both the input and sandbox root before a `startsWith` check — symlinks can't escape.
+- `mkdir` validates folder names against `^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}[A-Za-z0-9]$` — no `/`, no `..`, no leading/trailing dot or space, no embedded space.
+- Assumes localhost-only dashboard traffic. `/api/fs/browse` has no rate limiting (header comment in `routes/fs.ts` documents this).
+- Entry count capped at 500 per listing with a `truncated` flag. Marker detection is parallelized via `Promise.all` so a 500-entry dir resolves in under 100ms on typical disks.
+
+**Env vars:**
+
+```bash
+LUDUS_BROWSE_ROOT=/Users/me                 # optional, defaults to $HOME
+LUDUS_PROJECTS_ROOT=/Users/me/games         # optional, defaults to $HOME/ludus-projects
 ```
 
 ## P5. Connecting an Existing Project

@@ -48,4 +48,15 @@ export const config = {
   // keep working.
   projectRepoLocalPath:
     process.env.PROJECT_REPO_LOCAL_PATH ?? process.env.GAME_REPO_LOCAL_PATH ?? '',
+
+  // Folder-picker sandboxes. Two separate roots with different privileges:
+  //   browseRoot   — read-only listing (host bind-mounted :ro in docker-compose)
+  //   projectsRoot — read-write destination for Create New (host :rw)
+  // Keeping them distinct means a compromised agent cannot scribble to
+  // ~/.ssh or shell rc files even though they are browsable.
+  browseRoot: env('LUDUS_BROWSE_ROOT', process.env.HOME ?? '/'),
+  projectsRoot: env(
+    'LUDUS_PROJECTS_ROOT',
+    `${process.env.HOME ?? '/'}/ludus-projects`
+  ),
 } as const;

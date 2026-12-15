@@ -23,6 +23,10 @@ services:
       - PORT=3001
       - MONGODB_URI=mongodb://mongodb:27017/ludus
       - NODE_ENV=production
+      # Folder-picker sandbox roots. Paths are identical host-side and
+      # container-side so setup wizard can show the path the user sees.
+      - LUDUS_BROWSE_ROOT=${HOME}
+      - LUDUS_PROJECTS_ROOT=${LUDUS_PROJECTS_ROOT:-${HOME}/ludus-projects}
     env_file:
       - .env
     depends_on:
@@ -31,6 +35,13 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - reload_trigger:/reload
+      # Browse: read-only, whole home. Picker can navigate to any existing
+      # repo (e.g. ~/work/zombie-farm-godot). :ro means a compromised
+      # agent cannot write to ~/.ssh, ~/.aws, shell rc files, etc.
+      - ${HOME}:${HOME}:ro
+      # Create writes: narrow, dedicated projects root. mkdir + .ludus/
+      # scaffold only permitted here.
+      - ${LUDUS_PROJECTS_ROOT:-${HOME}/ludus-projects}:${LUDUS_PROJECTS_ROOT:-${HOME}/ludus-projects}:rw
     stop_grace_period: 30s
     healthcheck:
       test:

@@ -112,12 +112,18 @@ async function countPrdDocs(repoPath: string): Promise<number> {
   }
 }
 
-// POST /api/project/init — scaffold .ludus/ in a game repo
+// POST /api/project/init — scaffold .ludus/ in a game repo.
+// Optional engine fields override auto-detection. Used by the Create New
+// wizard where the folder is freshly created (no marker to detect yet).
 const initSchema = z.object({
   path: z.string().min(1),
   name: z.string().optional(),
   description: z.string().optional(),
   conventions: z.string().optional(),
+  engine: z.string().optional(),
+  engineVersion: z.string().optional(),
+  language: z.string().optional(),
+  testRunner: z.string().optional(),
 });
 
 router.post(
@@ -152,8 +158,14 @@ router.post(
       // doesn't exist — good, we'll create it
     }
 
-    // Auto-detect engine
-    const detected = await detectEngine(repoPath);
+    // Auto-detect engine — overrides from the request body win if provided.
+    const autoDetected = await detectEngine(repoPath);
+    const detected = {
+      engine: parsed.data.engine ?? autoDetected.engine,
+      language: parsed.data.language ?? autoDetected.language,
+      test_runner: parsed.data.testRunner ?? autoDetected.test_runner,
+      engine_version: parsed.data.engineVersion ?? autoDetected.engine_version,
+    };
     const prdCount = await countPrdDocs(repoPath);
 
     // Derive project ID from directory name

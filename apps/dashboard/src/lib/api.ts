@@ -202,8 +202,18 @@ export const api = {
   // Project config
   getProject: () => request<ProjectState>('/project'),
   reloadProject: () => request<ProjectState>('/project/reload', { method: 'POST' }),
-  initProject: (data: { path: string; name?: string; description?: string; conventions?: string }) =>
+  initProject: (data: InitProjectRequest) =>
     request<InitProjectResult>('/project/init', { method: 'POST', body: JSON.stringify(data) }),
+
+  // Filesystem browser
+  browseFs: (path?: string, showHidden?: boolean) => {
+    const qs = new URLSearchParams();
+    if (path) qs.set('path', path);
+    if (showHidden) qs.set('showHidden', 'true');
+    return request<BrowseFsResult>(`/fs/browse?${qs}`);
+  },
+  mkdir: (data: { parent: string; name: string }) =>
+    request<{ path: string }>('/fs/mkdir', { method: 'POST', body: JSON.stringify(data) }),
 };
 
 // ─── Project types ──────────────────────────────────────────────────
@@ -232,6 +242,17 @@ export interface ProjectState {
   loadedAt: string | null;
 }
 
+export interface InitProjectRequest {
+  path: string;
+  name?: string;
+  description?: string;
+  conventions?: string;
+  engine?: string;
+  engineVersion?: string;
+  language?: string;
+  testRunner?: string;
+}
+
 export interface InitProjectResult {
   scaffolded: boolean;
   projectId: string;
@@ -244,6 +265,34 @@ export interface InitProjectResult {
   prdDocsFound: number;
   yamlPath: string;
   yaml: string;
+}
+
+// ─── Filesystem browser types ──────────────────────────────────────
+
+export type EngineMarker = 'godot' | 'rust' | 'node' | 'go' | 'python';
+
+export interface BrowseFsEntry {
+  name: string;
+  isDirectory: boolean;
+  hasLudus: boolean;
+  hasMarker: EngineMarker | null;
+  writable: boolean;
+}
+
+export interface BrowseFsResult {
+  path: string;
+  parent: string | null;
+  entries: BrowseFsEntry[];
+  truncated: boolean;
+  totalCount: number;
+  self: {
+    hasLudus: boolean;
+    hasMarker: EngineMarker | null;
+    writable: boolean;
+    isEmpty: boolean;
+  };
+  browseRoot: string;
+  projectsRoot: string;
 }
 
 // ─── Milestone types ────────────────────────────────────────────────

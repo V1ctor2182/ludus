@@ -4,3 +4,6 @@ dist/
 .godot/
 *.import
 .DS_Store
+.gstack/
+docker-compose.override.yml
+.vibehub/

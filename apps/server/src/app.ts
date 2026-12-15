@@ -21,6 +21,7 @@ import inboxRouter from './routes/inbox.js';
 import milestonesRouter from './routes/milestones.js';
 import assetsRouter from './routes/assets.js';
 import projectRouter from './routes/project.js';
+import fsRouter from './routes/fs.js';
 
 const app = express();
 
@@ -48,6 +49,7 @@ app.use('/api/inbox', inboxRouter);
 app.use('/api/milestones', milestonesRouter);
 app.use('/api/assets', assetsRouter);
 app.use('/api/project', projectRouter);
+app.use('/api/fs', fsRouter);
 
 // Error handler
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
